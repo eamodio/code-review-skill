@@ -19,7 +19,7 @@ Parse arguments before starting:
   - If `ultra` is passed: cloud ultrareview is only available inside Claude Code. Note that in one short opening line and fall back to a local `max`-effort review (carrying `--fix` / `--comment` if passed).
   - If a non-flag word does not match a recognized level word/prefix, treat it as the **review target** (not an ignored level) and use the default `medium` level.
   - Never choose `max` on your own unless the user or project instructions explicitly ask for it.
-- **Target** (optional): a GitHub PR number/URL, GitLab MR number/URL, git branch/tag/commit/range, or file/directory path. Omit to review the current branch plus uncommitted changes.
+- **Target** (optional): a GitHub PR number/URL, GitLab MR number/URL, git branch/tag/commit/range, or file/directory path. Omit to review the current branch plus uncommitted changes. Passing a file or directory path (such as `.` or `src/`) **always** runs a direct no-diff audit (`has_diff: false`, `target_paths: ["<path>"]`) — never a git diff.
 - **`--fix`**: After reporting the shown findings, apply fixes directly to the working tree.
 - **`--comment`**: After reporting the shown findings, post them to the target GitHub PR or GitLab MR. Read `references/posting.md` before posting. (If `--post` or `--no-post` is passed, note that those flags apply only to Claude Code's cloud `ultra` review and were ignored — use `--comment` for local reviews.)
 - **`--max-findings <n>|all|default`**: Cap the number of reported findings (`all` removes the cap; `default` uses the level's default cap: `low: 4`, `medium: 10`, `high: 10`, `xhigh: 15`, `max: 15`). Reject non-positive/invalid values with a one-line note and keep the default.

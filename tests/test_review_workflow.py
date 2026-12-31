@@ -641,13 +641,15 @@ rename to new dir/b name.txt
         for i in range(20):
             (root / f"mod_{i}.js").write_text(f"export const x{i} = {i};\n" * 40, encoding="utf-8")
         (root / "package-lock.json").write_text("{}", encoding="utf-8")
+        (root / "beep.mp3").write_bytes(b"ID3\x03\x00\x00\x00")
+        (root / "blob.custom").write_bytes(b"\x89DATA\x00\x01\x02")
         old_cwd = pathlib.Path.cwd()
         import os
         os.chdir(root)
         try:
             out10, meta10 = await run_script({"level": "medium", "has_diff": False, "target": "."}, empty_handler)
             assert out10["stats"]["files_reviewed"] == 20, out10["stats"]
-            assert out10["stats"]["files_skipped_noise"] == 1, out10["stats"]
+            assert out10["stats"]["files_skipped_noise"] == 3, out10["stats"]
             assert out10["stats"]["shards"] >= 2, out10["stats"]
             assert any(c["role"].startswith("Shard ") for c in meta10["calls"]), [c["role"] for c in meta10["calls"]]
         finally:

@@ -213,9 +213,30 @@ NOISE_SUFFIXES = (
     ".woff2",
     ".ttf",
     ".eot",
+    ".mp3",
+    ".wav",
+    ".m4a",
+    ".aac",
+    ".ogg",
+    ".flac",
+    ".opus",
+    ".aiff",
     ".mp4",
     ".mov",
     ".webm",
+    ".otf",
+    ".svg",
+    ".apk",
+    ".aab",
+    ".jar",
+    ".so",
+    ".dylib",
+    ".dll",
+    ".exe",
+    ".bin",
+    ".db",
+    ".sqlite",
+    ".keystore",
     ".zip",
     ".tar",
     ".gz",
@@ -714,6 +735,13 @@ def discover_nodiff_files() -> tuple:
                     except OSError:
                         continue
                     if size == 0:
+                        continue
+                    try:
+                        with fp.open("rb") as fh:
+                            if b"\x00" in fh.read(512):
+                                skipped.append(rel)
+                                continue
+                    except OSError:
                         continue
                     files.append((rel, size))
     files.sort(key=lambda kv: (section_priority(kv[0]), kv[0].rsplit("/", 1)[0] if "/" in kv[0] else "", kv[0]))
@@ -1430,9 +1458,9 @@ async def run_review(scope, partial_out: list):
         "and direct callers. Do NOT open files whose diff hunk is already self-contained. Batch "
         "all needed enclosing-function and caller reads into 2-3 parallel rounds rather than "
         "opening files one at a time, avoid auditing unrelated modules or test suites unless "
-        "directly affected, do NOT call `search_web`, web fetch, or any external network tool "
-        "(review strictly from the diff, local repository files, and git history), and aim to "
-        "finish within 4-8 tool rounds."
+        "directly affected, do NOT call `search_web`, `update_steps`, web fetch, or any external "
+        "network tool (review strictly from the diff, local repository files, and git history), "
+        "and aim to finish within 4-8 tool rounds."
     )
     severity_guide = (
         "Assign severity:\n"
@@ -1514,7 +1542,7 @@ async def run_review(scope, partial_out: list):
                 "Verify EVERY candidate in this batch independently against the diff and actual "
                 "files. Return exactly one verdict object per candidate with its matching `id`.\n\n"
                 "## Tool Budget & Focus\n"
-                f"{source_hint} Do NOT call `search_web`, web fetch, or any external network tool.\n\n"
+                f"{source_hint} Do NOT call `search_web`, `update_steps`, web fetch, or any external network tool.\n\n"
                 f"## Candidates\n{json.dumps(batch, indent=2)}\n\n"
                 f"## Rubric\n{verify_rubric}\n\n"
                 f"## Grading & Summary\n{severity_guide}{source_block}\n\n"
@@ -1784,7 +1812,7 @@ async def run_review(scope, partial_out: list):
         ]
         cluster_prompt = (
             "Deduplicate the verified visible findings below across files and occurrences. Do NOT "
-            "call any file or search tools — work strictly from the JSON list and call finish right away.\n\n"
+            "call any file, search, or `update_steps` tools — work strictly from the JSON list and call finish right away.\n\n"
             "Rules:\n"
             "- If the EXACT SAME mistake repeats in multiple places/files, merge them into one "
             "entry: pick the strongest `keep_id` (preferring an item with `in_diff: true`), list "
