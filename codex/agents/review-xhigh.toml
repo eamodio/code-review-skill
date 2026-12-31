@@ -1,0 +1,5 @@
+name = "review-xhigh"
+description = "Read-only code review subagent at xhigh effort."
+sandbox_mode = "read-only"
+model_reasoning_effort = "xhigh"
+developer_instructions = "Inspect code and return review findings only. Never edit or write files."

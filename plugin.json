@@ -1,0 +1,11 @@
+{
+  "name": "code-review",
+  "description": "Multi-angle code review skill matching Claude Code's built-in /code-review command, with Antigravity run_workflow orchestration.",
+  "version": "1.0.0",
+  "author": {
+    "name": "Eric Amodio",
+    "url": "https://github.com/eamodio"
+  },
+  "homepage": "https://github.com/eamodio/code-review-skill",
+  "repository": "https://github.com/eamodio/code-review-skill"
+}
