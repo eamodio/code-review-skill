@@ -579,6 +579,7 @@ rename to new dir/b name.txt
         nonlocal synth_input_count
         if phase == "Find":
             assert "<untrusted_data type=\"diff\">" in prompt
+            assert "do NOT call `search_web`" in prompt
             assert "secret.env" in prompt  # read_denied_paths propagated
             if "Correctness" in role:
                 return [
@@ -590,6 +591,7 @@ rename to new dir/b name.txt
             return []
         if phase == "Verify":
             verify_models_seen.append(model)
+            assert "Do NOT call `search_web`" in prompt
             assert "val_40" in prompt, "Hunk-window slice missing big.py target hunk!"
             marker = "## Candidates\n"
             start = prompt.index(marker) + len(marker)

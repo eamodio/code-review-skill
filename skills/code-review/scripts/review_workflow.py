@@ -1353,8 +1353,9 @@ async def run_review(scope, partial_out: list):
         "## Tool Budget & Focus\n"
         "Stay tightly focused on the changed hunks (or assigned files), their enclosing functions, "
         "and direct callers. Batch parallel file reads rather than reading files one at a time, "
-        "avoid auditing unrelated modules or test suites unless directly affected, and aim to "
-        "finish within 6-12 tool rounds."
+        "avoid auditing unrelated modules or test suites unless directly affected, do NOT call "
+        "`search_web`, web fetch, or any external network tool (review strictly from the diff, "
+        "local repository files, and git history), and aim to finish within 6-12 tool rounds."
     )
     severity_guide = (
         "Assign severity:\n"
@@ -1425,8 +1426,9 @@ async def run_review(scope, partial_out: list):
                 "files. Return exactly one verdict object per candidate with its matching `id`.\n\n"
                 "## Tool Budget & Focus\n"
                 "Read only the referenced lines and immediate callers/guards needed to confirm or "
-                "refute each candidate. Batch all needed file reads in 1-2 parallel turns, then "
-                "call `finish` promptly — aim for 2-5 tool rounds total.\n\n"
+                "refute each candidate. Do NOT call `search_web`, web fetch, or any external "
+                "network tool. Batch all needed file reads in 1-2 parallel turns, then call "
+                "`finish` promptly — aim for 2-5 tool rounds total.\n\n"
                 f"## Candidates\n{json.dumps(batch, indent=2)}\n\n"
                 f"## Rubric\n{verify_rubric}\n\n"
                 f"## Grading & Summary\n{severity_guide}\n\n"

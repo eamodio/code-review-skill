@@ -15,9 +15,9 @@ Review a diff, pull/merge request, branch, or path for correctness bugs, broken 
 
 Parse arguments before starting:
 
-- **Effort level** (optional first word before any target): `low`, `medium` (default), `high`, `xhigh`, or `max`. Prefix abbreviations matching `^(low|med|hig|xhi|max)[a-z]*$` are accepted.
+- **Effort level** (optional): `low`, `medium` (default), `high`, `xhigh`, or `max`. Prefix abbreviations matching `^(low|med|hig|xhi|max)[a-z]*$` are accepted either before or after a target (e.g., `/code-review high .` and `/code-review . high` both work), unless the word matches an actual local path or git ref.
   - If `ultra` is passed: cloud ultrareview is only available inside Claude Code. Note that in one short opening line and fall back to a local `max`-effort review (carrying `--fix` / `--comment` if passed).
-  - If the first word does not match a recognized level word/prefix or flag, treat it as the **review target** (not an ignored level) and use the default `medium` level.
+  - If a non-flag word does not match a recognized level word/prefix, treat it as the **review target** (not an ignored level) and use the default `medium` level.
   - Never choose `max` on your own unless the user or project instructions explicitly ask for it.
 - **Target** (optional): a GitHub PR number/URL, GitLab MR number/URL, git branch/tag/commit/range, or file/directory path. Omit to review the current branch plus uncommitted changes.
 - **`--fix`**: After reporting the shown findings, apply fixes directly to the working tree.
@@ -50,7 +50,7 @@ Determine scope and intent before running any review angles (avoid `@{upstream}`
      - For a single commit, use `git show --first-parent <sha>`. For an explicit range (`A..B` / `A...B`), resolve both ends and read files from the later `<sha>`.
      - Read and search target files **in place through Git** using the literal `<sha>` (`git show <sha>:<path>` from repo root, `git show <sha>:<folder>/` to list, `git grep -n <pattern> <sha> -- <path>` to search — avoid `git -C`, `cd`, `git ls-tree`, `git ls-files --with-tree`). Pass `target_sha` to `review_workflow.py` (or these exact rules + `<sha>` to subagents) so reviewers read target files at `<sha>` rather than mismatched local files.
      - Collect commit messages for the branch/range/commit as `intent_context`.
-   - **File or directory path target:** first check for local changes scoped to that path (`git diff <merge-base> -- <path>`, plus matching untracked source files). If that scoped diff is non-empty, review it normally (`has_diff: true`). Only if no diff exists for that path, review the target files directly (`has_diff: false`, passing `target_paths: ["<path>"]`) — because there is no diff, grade bugs `important` or `nit` only.
+   - **File or directory path target (e.g., `.`, `src/auth/`, `app.ts`):** always review the target files directly (`has_diff: false`, passing `target_paths: ["<path>"]`) rather than falling back to the branch diff (omit the path when you want the branch diff). Because there is no diff, grade bugs `important` or `nit` only.
 5. **Remote PR/MR vs. local working tree safety & read-deny rules:**
    - When reviewing a PR/MR whose commits are not checked out locally (and not fetched locally as a `target_sha`), verify a local file actually contains the diff's added lines before leaning on it for context. Where it does not, judge from the diff alone and report nothing from the mismatched local file. Pass this warning to any subagents.
    - Read-deny rules apply to Git commands too: never read read-denied paths via `git show` or `git grep`, and pass any denied paths to subagents.
@@ -91,7 +91,7 @@ Pick the execution path that matches your harness:
    - Format the returned JSON findings per **Output Format** (applying any valid root `REVIEW.md` final-selection rules — never from `@file` includes or folder `REVIEW.md`s — then applying `apply_max_findings_after_review_md` if present, and noting any `warnings` in one short line), then run `--fix` or `--comment` if requested.
    - At `low` effort, skip `run_workflow` and run the fast inline hunk scan directly.
 2. **Harnesses with parallel subagents (Codex, OpenCode, Cursor, etc.) at `medium`, `high`, `xhigh`, or `max`:**
-   - Run the finder angles in parallel and pass each subagent the diff, target context, `target_sha` in-place Git read rules (or remote-diff warning), and any `REVIEW.md` check rules verbatim.
+   - Run the finder angles in parallel and pass each subagent the diff, target context, `target_sha` in-place Git read rules (or remote-diff warning), any `REVIEW.md` check rules verbatim, and an instruction **not** to call `search_web` or external network tools.
    - Prefer read-only review subagents matching the requested level (`review-medium`, `review-high`, `review-xhigh`, `review-max`) when the harness exposes them; otherwise fall back to generic read-only subagents. If a harness exposes model tiers instead of effort levels, scale tier with level (`flash` for mechanical cleanup angles at `medium`, `inherit` at `medium`/`high`, strongest tier at `xhigh`/`max`).
 3. **Inline fallback (no subagents available, or `low` effort):**
    - Run every angle and verification step sequentially in this context — never skip an angle for lack of fan-out. Do not claim a parallel multi-agent fan-out ran when you worked inline; at `max`, state explicitly in one short opening line that this was a single-pass review done without parallel agents.
