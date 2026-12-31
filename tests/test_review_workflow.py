@@ -520,8 +520,8 @@ async def test_all():
 
     out8, _ = await run_script({"level": "medium", "diff": mnemonic_diff}, partial_verify_handler)
     assert len(out8["findings"]) == 2, f"Expected 2 findings from completed batch 2, got {out8}"
-    assert any("time budget" in w for w in out8["warnings"])
-    print("PASS 8: mnemonic git prefixes stripped cleanly + incremental Verify partial recovery on timeout")
+    assert any("batch timeout" in w for w in out8["warnings"]), out8["warnings"]
+    print("PASS 8: mnemonic git prefixes stripped cleanly + per-batch Verify timeout isolates failure")
 
     # 9. Hunk ++/-- lines, 1/2 --no-index, diff.noprefix=true (c/parser.c), rename with space,
     #    >50KB verifier hunk-window slicing, normal 4-file diff, visibility filter before Synthesize,
@@ -653,6 +653,92 @@ rename to new dir/b name.txt
         finally:
             os.chdir(old_cwd)
     print("PASS 10: has_diff=False directory discovery, noise skipping, and sharding")
+
+    # 11. Pre-inlined local source snippets in Verify (omitted on remote_warning),
+    #     high Verify on flash + per-batch timeout fail-open as PLAUSIBLE,
+    #     CODE_ONLY_DIFF excluding tests/docs from Altitude & Efficiency, flash Conventions
+    with tempfile.TemporaryDirectory() as td:
+        root = pathlib.Path(td)
+        (root / "src").mkdir()
+        (root / "src" / "core.py").write_text(
+            "\n".join(f"line_{i} = {i}" for i in range(1, 30)) + "\n",
+            encoding="utf-8",
+        )
+        (root / "src" / "core.test.py").write_text("assert True\n", encoding="utf-8")
+        (root / "docs").mkdir()
+        (root / "docs" / "NOTES.md").write_text("# Notes\n", encoding="utf-8")
+        (root / "src" / "extra.py").write_text("x = 1\n", encoding="utf-8")
+        mixed_diff = (
+            "diff --git a/src/core.py b/src/core.py\n--- a/src/core.py\n+++ b/src/core.py\n"
+            "@@ -1,3 +1,4 @@\n line_1 = 1\n+line_2_new = 2\n"
+            "diff --git a/src/extra.py b/src/extra.py\n--- a/src/extra.py\n+++ b/src/extra.py\n"
+            "@@ -1,1 +1,2 @@\n x = 1\n+y = 2\n"
+            "diff --git a/src/core.test.py b/src/core.test.py\n--- a/src/core.test.py\n+++ b/src/core.test.py\n"
+            "@@ -1,1 +1,2 @@\n assert True\n+TEST_MARKER_ONLY = 1\n"
+            "diff --git a/docs/NOTES.md b/docs/NOTES.md\n--- a/docs/NOTES.md\n+++ b/docs/NOTES.md\n"
+            "@@ -1,1 +1,2 @@\n # Notes\n+DOC_MARKER_ONLY\n"
+        )
+        # Ensure IS_TINY_DIFF is False (4 files)
+        seen_source_inlined = False
+        seen_arch_stripped = False
+        seen_conv_flash = False
+        seen_high_verify_flash = False
+
+        async def opt_handler(prompt, schema, role, model, phase):
+            nonlocal seen_source_inlined, seen_arch_stripped, seen_conv_flash, seen_high_verify_flash
+            if phase == "Find":
+                if role == "Altitude & Efficiency":
+                    assert "TEST_MARKER_ONLY" not in prompt and "DOC_MARKER_ONLY" not in prompt, "Tests/docs leaked into Altitude diff!"
+                    seen_arch_stripped = True
+                if role == "Conventions Audit":
+                    assert model == "flash", f"Expected flash for standalone Conventions, got {model}"
+                    seen_conv_flash = True
+                if role == "Angle A: Diff Scan":
+                    return [
+                        {"file": "src/core.py", "line": 10, "category": "correctness", "summary": "Bug in core.py line 10", "failure_scenario": "Crashes"},
+                    ]
+                return []
+            if phase == "Verify":
+                seen_high_verify_flash = (model == "flash")
+                if "## Pre-Inlined Local Source Context" in prompt and "10 | line_10 = 10" in prompt:
+                    seen_source_inlined = True
+                raise MockBudgetExceeded("simulated batch timeout at high")
+            return []
+
+        old_cwd = pathlib.Path.cwd()
+        import os
+        os.chdir(root)
+        try:
+            out11, _ = await run_script(
+                {"level": "high", "diff": mixed_diff, "governance_files": ["AGENTS.md"]},
+                opt_handler,
+            )
+            assert seen_arch_stripped, "Altitude & Efficiency did not receive CODE_ONLY_DIFF"
+            assert seen_conv_flash, "Standalone Conventions did not use flash"
+            assert seen_high_verify_flash, "high Verify did not use flash"
+            assert seen_source_inlined, "Verify did not receive pre-inlined local source snippet"
+            # Recall mode fail-open: timed-out verify batch keeps candidate as PLAUSIBLE instead of dropping!
+            assert len(out11["findings"]) == 1 and out11["findings"][0]["file"] == "src/core.py", out11
+            assert any("batch timeout" in w for w in out11["warnings"]), out11["warnings"]
+
+            # Verify remote_warning=True suppresses local source pre-inlining
+            remote_inlined = False
+
+            async def remote_check_handler(prompt, schema, role, model, phase):
+                nonlocal remote_inlined
+                if phase == "Find" and role == "Angle A: Diff Scan":
+                    return [{"file": "src/core.py", "line": 10, "category": "correctness", "summary": "Remote bug", "failure_scenario": "Crash"}]
+                if phase == "Verify":
+                    if "## Pre-Inlined Local Source Context" in prompt:
+                        remote_inlined = True
+                    return [{"id": 0, "verdict": "CONFIRMED", "severity": "important", "category": "correctness", "file": "src/core.py", "line": 10, "summary": "Remote bug. Fix: fix.", "reason": "ok"}]
+                return []
+
+            await run_script({"level": "high", "diff": mixed_diff, "remote_warning": True}, remote_check_handler)
+            assert not remote_inlined, "Local source context must NOT be inlined when remote_warning=True!"
+        finally:
+            os.chdir(old_cwd)
+    print("PASS 11: pre-inlined Verify source snippets (guarded on remote), high flash Verify + fail-open batch timeout, CODE_ONLY_DIFF, flash Conventions")
 
 
 if __name__ == "__main__":

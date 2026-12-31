@@ -10,7 +10,7 @@ A multi-angle `/code-review` agent skill and Antigravity plugin modeled on Claud
 | :--- | :--- | :--- | :---: | :--- |
 | `low` | Fast hunk scan | Single-pass diff scan (skips tests/fixtures) | 4 | `important` |
 | `medium` *(default)* | Precision | Core angles + independent `flash` verify + dedup | 10 | `important` |
-| `high` | Recall | Parallel core angles + recall-biased verify + dedup | 10 | `important` |
+| `high` | Recall | Parallel core angles + recall-biased `flash` verify + dedup | 10 | `important` |
 | `xhigh` | Recall+ | 10 angles + recall verify + verified gap sweep | 15 | `important` |
 | `max` | Exhaustive | Diff-scaled 10 angles + verify + sweep + second look | 15 | `important`, `pre_existing`, `nit` |
 

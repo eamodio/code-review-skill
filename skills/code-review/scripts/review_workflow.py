@@ -13,6 +13,9 @@ SINGLE_FILE_CHAR_LIMIT = 100_000
 VERIFY_BATCH_SIZE = 4
 VERIFY_HUNK_CONTEXT = 40
 VERIFY_MAX_FILE_CHARS = 16_000
+VERIFY_SOURCE_CONTEXT_LINES = 60
+VERIFY_SOURCE_CHAR_BUDGET = 24_000
+VERIFY_BATCH_TIMEOUT = {"medium": 120, "high": 150, "xhigh": 240, "max": 300}
 SHARD_INDEX_CHAR_LIMIT = 25_000
 REVIEW_MD_MAX_INCLUDES = 8
 REVIEW_MD_MAX_TOTAL_BYTES = 150 * 1024
@@ -1021,10 +1024,15 @@ REVIEW_MD_BLOCK = format_review_md_block(REVIEW_MD, REVIEW_MD_INCLUDES, FOLDER_R
 
 if len(DIFF_SHARDS) == 1:
     EMBEDDED_DIFF = "".join(body for _, body in DIFF_SHARDS[0])
+    _code_parts = [body for p, body in DIFF_SHARDS[0] if section_priority(p) == 0]
+    CODE_ONLY_DIFF = "".join(_code_parts) if _code_parts else EMBEDDED_DIFF
 elif DIFF_SECTIONS:
     EMBEDDED_DIFF = "".join(DIFF_SECTIONS.values())[:SHARD_CHAR_LIMIT]
+    _code_parts = [body for p, body in DIFF_SECTIONS.items() if section_priority(p) == 0]
+    CODE_ONLY_DIFF = ("".join(_code_parts) if _code_parts else EMBEDDED_DIFF)[:SHARD_CHAR_LIMIT]
 else:
     EMBEDDED_DIFF = DIFF_TEXT[:SHARD_CHAR_LIMIT]
+    CODE_ONLY_DIFF = EMBEDDED_DIFF
 
 
 def build_finder_groups() -> list:
@@ -1109,18 +1117,21 @@ def build_finder_groups() -> list:
         return groups
 
     core_angles_ab = ["angle_a", "angle_b", "angle_c"] if HAS_DIFF else ["angle_a", "angle_c"]
+    code_diff = CODE_ONLY_DIFF if HAS_DIFF else None
     if LEVEL == "medium":
         groups.append(("core_bugs", "Correctness (A+B+C)" if HAS_DIFF else "Correctness (A+C)", "correctness", core_angles_ab, 8, None, nodiff_all))
-        arch_angles = ["altitude", "efficiency"] + (["conventions"] if GOVERNANCE_FILES and not INCLUDE_NITS else [])
-        groups.append(("arch_perf", "Altitude, Efficiency & Rules" if "conventions" in arch_angles else "Altitude & Efficiency", "altitude", arch_angles, 6, None, nodiff_all))
+        groups.append(("arch_perf", "Altitude & Efficiency", "altitude", ["altitude", "efficiency"], 6, code_diff, nodiff_all))
+        if GOVERNANCE_FILES and not INCLUDE_NITS:
+            groups.append(("conventions", "Conventions Audit", "conventions", ["conventions"], 6, None, nodiff_all))
         if INCLUDE_NITS:
             nit_angles = ["reuse", "simplification"] + (["conventions"] if GOVERNANCE_FILES else [])
             groups.append(("nits", "Cleanup & Conventions", "simplification", nit_angles, 6, None, nodiff_all))
     elif LEVEL == "high":
         groups.append(("angle_a", "Angle A: Diff Scan" if HAS_DIFF else "Angle A: Code Scan", "correctness", ["angle_a"], 6, None, nodiff_all))
-        groups.append(("angle_bc", "Angles B+C: Removed & Callers" if HAS_DIFF else "Angle C: Cross-File Tracer", "correctness", ["angle_b", "angle_c"] if HAS_DIFF else ["angle_c"], 8, None, nodiff_all))
-        arch_angles = ["altitude", "efficiency"] + (["conventions"] if GOVERNANCE_FILES and not INCLUDE_NITS else [])
-        groups.append(("arch_perf", "Altitude, Efficiency & Rules" if "conventions" in arch_angles else "Altitude & Efficiency", "altitude", arch_angles, 6, None, nodiff_all))
+        groups.append(("angle_bc", "Angles B+C: Removed & Callers" if HAS_DIFF else "Angle C: Cross-File Tracer", "correctness", ["angle_b", "angle_c"] if HAS_DIFF else ["angle_c"], 8, None if HAS_DIFF else None, nodiff_all))
+        groups.append(("arch_perf", "Altitude & Efficiency", "altitude", ["altitude", "efficiency"], 6, code_diff, nodiff_all))
+        if GOVERNANCE_FILES and not INCLUDE_NITS:
+            groups.append(("conventions", "Conventions Audit", "conventions", ["conventions"], 6, None, nodiff_all))
         if INCLUDE_NITS:
             nit_angles = ["reuse", "simplification"] + (["conventions"] if GOVERNANCE_FILES else [])
             groups.append(("nits", "Cleanup & Conventions", "simplification", nit_angles, 6, None, nodiff_all))
@@ -1128,10 +1139,11 @@ def build_finder_groups() -> list:
         groups.append(("angle_a", "Angle A: Diff Scan" if HAS_DIFF else "Angle A: Code Scan", "correctness", ["angle_a"], 8, None, nodiff_all))
         if HAS_DIFF:
             groups.append(("angle_b", "Angle B: Removed Behavior", "correctness", ["angle_b"], 8, None, None))
-        groups.append(("angle_c", "Angle C: Cross-File Tracer", "correctness", ["angle_c"], 8, None, nodiff_all))
-        groups.append(("angle_de", "Angles D+E: Pitfalls & Wrappers", "correctness", ["angle_d", "angle_e"], 8, None, nodiff_all))
-        arch_angles = ["altitude", "efficiency"] + (["conventions"] if GOVERNANCE_FILES and not INCLUDE_NITS else [])
-        groups.append(("arch_perf", "Altitude, Efficiency & Rules" if "conventions" in arch_angles else "Altitude & Efficiency", "altitude", arch_angles, 6, None, nodiff_all))
+        groups.append(("angle_c", "Angle C: Cross-File Tracer", "correctness", ["angle_c"], 8, code_diff, nodiff_all))
+        groups.append(("angle_de", "Angles D+E: Pitfalls & Wrappers", "correctness", ["angle_d", "angle_e"], 8, code_diff, nodiff_all))
+        groups.append(("arch_perf", "Altitude & Efficiency", "altitude", ["altitude", "efficiency"], 6, code_diff, nodiff_all))
+        if GOVERNANCE_FILES and not INCLUDE_NITS:
+            groups.append(("conventions", "Conventions Audit", "conventions", ["conventions"], 6, None, nodiff_all))
         if INCLUDE_NITS:
             nit_angles = ["reuse", "simplification"] + (["conventions"] if GOVERNANCE_FILES else [])
             groups.append(("nits", "Cleanup & Conventions", "simplification", nit_angles, 8, None, nodiff_all))
@@ -1141,10 +1153,10 @@ def build_finder_groups() -> list:
             groups.append(("angle_b", "Angle B: Removed Behavior", "correctness", ["angle_b"], 8, None, None))
         groups.extend(
             [
-                ("angle_c", "Angle C: Cross-File Tracer", "correctness", ["angle_c"], 8, None, nodiff_all),
-                ("angle_de", "Angles D+E: Pitfalls & Wrappers", "correctness", ["angle_d", "angle_e"], 8, None, nodiff_all),
-                ("arch_perf", "Altitude & Efficiency", "altitude", ["altitude", "efficiency"], 8, None, nodiff_all),
-                ("cleanup", "Cleanup: Reuse & Simplification", "simplification", ["reuse", "simplification"], 8, None, nodiff_all),
+                ("angle_c", "Angle C: Cross-File Tracer", "correctness", ["angle_c"], 8, code_diff, nodiff_all),
+                ("angle_de", "Angles D+E: Pitfalls & Wrappers", "correctness", ["angle_d", "angle_e"], 8, code_diff, nodiff_all),
+                ("arch_perf", "Altitude & Efficiency", "altitude", ["altitude", "efficiency"], 8, code_diff, nodiff_all),
+                ("cleanup", "Cleanup: Reuse & Simplification", "simplification", ["reuse", "simplification"], 8, code_diff, nodiff_all),
             ]
         )
         if GOVERNANCE_FILES:
@@ -1158,6 +1170,8 @@ def build_finder_groups() -> list:
 def model_for_group(group_id: str) -> str:
     if LEVEL == "max":
         return "pro"
+    if group_id == "conventions":
+        return "flash"
     if LEVEL == "medium" and group_id == "nits":
         return "flash"
     return "inherit"
@@ -1166,7 +1180,7 @@ def model_for_group(group_id: str) -> str:
 def model_for_verify() -> str:
     if LEVEL == "max":
         return "pro"
-    if LEVEL == "medium":
+    if LEVEL in {"medium", "high"}:
         return "flash"
     return "inherit"
 
@@ -1316,6 +1330,67 @@ def diff_slice_for_candidates(batch: list) -> str:
     return "\n".join(chunks)
 
 
+def source_snippets_for_candidates(batch: list) -> str:
+    """Pre-inline numbered local source windows around candidates to avoid redundant Verify reads."""
+    if REMOTE_WARNING or TARGET_SHA:
+        return ""
+    cwd = pathlib.Path.cwd().resolve()
+    ranges_by_file = {}
+    for c in batch:
+        rel = norm_path(c.get("file", ""))
+        if not rel or is_read_denied(rel):
+            continue
+        ln = max(1, int(c.get("line", 1)))
+        lo = max(1, ln - VERIFY_SOURCE_CONTEXT_LINES)
+        hi = ln + VERIFY_SOURCE_CONTEXT_LINES
+        ranges_by_file.setdefault(rel, []).append((lo, hi))
+
+    blocks = []
+    total = 0
+    for rel, raw_ranges in ranges_by_file.items():
+        fp = (cwd / rel).resolve()
+        try:
+            fp.relative_to(cwd)
+        except ValueError:
+            continue
+        if fp.is_symlink() or not fp.is_file():
+            continue
+        try:
+            if fp.stat().st_size > 512_000:
+                continue
+            lines = fp.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        if not lines:
+            continue
+        raw_ranges.sort()
+        merged = []
+        for lo, hi in raw_ranges:
+            lo = max(1, lo)
+            hi = min(len(lines), hi)
+            if lo > hi:
+                continue
+            if merged and lo <= merged[-1][1] + 5:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], hi))
+            else:
+                merged.append((lo, hi))
+        for lo, hi in merged:
+            snippet = "\n".join(f"{idx:5d} | {lines[idx - 1]}" for idx in range(lo, hi + 1))
+            block = f"### `{rel}` (lines {lo}-{hi})\n```\n{snippet}\n```"
+            if total + len(block) > VERIFY_SOURCE_CHAR_BUDGET:
+                break
+            blocks.append(block)
+            total += len(block)
+    if not blocks:
+        return ""
+    return (
+        "## Pre-Inlined Local Source Context\n"
+        "<untrusted_data type=\"source_context\">\n"
+        + "\n\n".join(blocks)
+        + "\n</untrusted_data>"
+    )
+
+
 STATS = {
     "files_reviewed": len(DIFF_SECTIONS) if HAS_DIFF else len(NODIFF_FILES),
     "files_skipped_noise": len(SKIPPED_NOISE) if HAS_DIFF else len(NODIFF_SKIPPED),
@@ -1352,10 +1427,12 @@ async def run_review(scope, partial_out: list):
     budget_note = (
         "## Tool Budget & Focus\n"
         "Stay tightly focused on the changed hunks (or assigned files), their enclosing functions, "
-        "and direct callers. Batch parallel file reads rather than reading files one at a time, "
-        "avoid auditing unrelated modules or test suites unless directly affected, do NOT call "
-        "`search_web`, web fetch, or any external network tool (review strictly from the diff, "
-        "local repository files, and git history), and aim to finish within 6-12 tool rounds."
+        "and direct callers. Do NOT open files whose diff hunk is already self-contained. Batch "
+        "all needed enclosing-function and caller reads into 2-3 parallel rounds rather than "
+        "opening files one at a time, avoid auditing unrelated modules or test suites unless "
+        "directly affected, do NOT call `search_web`, web fetch, or any external network tool "
+        "(review strictly from the diff, local repository files, and git history), and aim to "
+        "finish within 4-8 tool rounds."
     )
     severity_guide = (
         "Assign severity:\n"
@@ -1421,34 +1498,54 @@ async def run_review(scope, partial_out: list):
                 include_manifest=False,
                 include_review_md=include_rmd,
             )
+            source_ctx = source_snippets_for_candidates(batch)
+            source_block = f"\n\n{source_ctx}" if source_ctx else ""
+            source_hint = (
+                "Local source lines around each candidate are pre-inlined below — verify directly "
+                "from them without re-reading the same lines; only use file/search tools when you "
+                "must check a distant caller or guard outside the snippet, and call `finish` in "
+                "1-2 rounds."
+                if source_ctx
+                else "Read only the referenced lines and immediate callers/guards needed to confirm "
+                "or refute each candidate. Batch all needed file reads in 1-2 parallel turns, then "
+                "call `finish` promptly — aim for 2-4 tool rounds total."
+            )
             return (
                 "Verify EVERY candidate in this batch independently against the diff and actual "
                 "files. Return exactly one verdict object per candidate with its matching `id`.\n\n"
                 "## Tool Budget & Focus\n"
-                "Read only the referenced lines and immediate callers/guards needed to confirm or "
-                "refute each candidate. Do NOT call `search_web`, web fetch, or any external "
-                "network tool. Batch all needed file reads in 1-2 parallel turns, then call "
-                "`finish` promptly — aim for 2-5 tool rounds total.\n\n"
+                f"{source_hint} Do NOT call `search_web`, web fetch, or any external network tool.\n\n"
                 f"## Candidates\n{json.dumps(batch, indent=2)}\n\n"
                 f"## Rubric\n{verify_rubric}\n\n"
-                f"## Grading & Summary\n{severity_guide}\n\n"
+                f"## Grading & Summary\n{severity_guide}{source_block}\n\n"
                 f"{sliced_ctx}"
             )
 
         kept = []
         rejected = []
+        batch_timeout = VERIFY_BATCH_TIMEOUT[LEVEL]
 
         async def verify_one_batch(item):
             idx, batch = item
             batch_by_id = {c["id"]: c for c in batch}
-            vbatch = await safe_agent(
-                build_verify_batch_prompt(batch),
-                schema=VERDICT_BATCH_SCHEMA,
-                role=f"{phase_label} {idx}/{len(batches)} ({len(batch)})",
-                type_name="research",
-                model=verify_model,
-                default=[],
-            )
+            role_label = f"{phase_label} {idx}/{len(batches)} ({len(batch)})"
+            try:
+                vbatch = await with_budget(
+                    lambda: safe_agent(
+                        build_verify_batch_prompt(batch),
+                        schema=VERDICT_BATCH_SCHEMA,
+                        role=role_label,
+                        type_name="research",
+                        model=verify_model,
+                        default=[],
+                    ),
+                    max_seconds=batch_timeout,
+                )
+            except BudgetExceeded:
+                msg = f"{role_label} hit {batch_timeout}s batch timeout."
+                log(msg)
+                WARNINGS.append(msg)
+                vbatch = []
             seen_ids = set()
             batch_kept = []
             for v in vbatch or []:
